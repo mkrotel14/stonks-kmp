@@ -1,0 +1,19 @@
+package com.rdxlabs.stonks.feature.settings.account.data.source
+
+internal enum class AccountSecurityRemoteOperation {
+    GET_ACCOUNT,
+    GET_MFA_STATUS,
+    GET_MFA_METHODS,
+    ACQUIRE_MFA_TICKET,
+    VIEW_RECOVERY_CODES,
+    REGENERATE_RECOVERY_CODES,
+    GENERATE_TOTP_SECRET,
+    ENABLE_TOTP,
+    DISABLE_TOTP,
+    CHANGE_USERNAME,
+    CHANGE_EMAIL,
+    CHANGE_PASSWORD,
+    DISABLE_ACCOUNT,
+    REQUEST_ACCOUNT_DELETION,
+    CONFIRM_ACCOUNT_DELETION,
+}

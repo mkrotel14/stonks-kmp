@@ -1,0 +1,32 @@
+name: Stonks
+options:
+  bundleIdPrefix: com.rdxlabs
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    PRODUCT_BUNDLE_IDENTIFIER: com.rdxlabs.stonks
+    SWIFT_VERSION: "5.10"
+targets:
+  Stonks:
+    type: application
+    platform: iOS
+    sources:
+      - Stonks
+    preBuildScripts:
+      - name: Build and embed StonksShared
+        script: |
+          cd "$SRCROOT/.."
+          ./gradlew :shared:embedAndSignAppleFrameworkForXcode
+        basedOnDependencyAnalysis: false
+    settings:
+      base:
+        FRAMEWORK_SEARCH_PATHS: "$(inherited) $(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"
+        OTHER_LDFLAGS: "$(inherited) -framework StonksShared"
+  StonksTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - StonksTests
+    dependencies:
+      - target: Stonks

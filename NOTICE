@@ -1,0 +1,10 @@
+Stonks Chat KMP
+Copyright 2026 RDX Labs
+
+Project-authored code is licensed under the Apache License, Version 2.0.
+
+The Android voice cues are original synthesized sounds produced by
+scripts/generate_voice_cues.py and distributed under the project's license.
+
+The Gradle Wrapper is from the Gradle project (https://gradle.org/).
+See https://github.com/gradle/gradle/blob/master/LICENSE for its license.
