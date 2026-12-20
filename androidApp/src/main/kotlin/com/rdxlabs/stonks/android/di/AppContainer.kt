@@ -64,7 +64,7 @@ class AppContainer(context: Context) {
     }
 
     val gatewayRepository: GatewayRepository by lazy {
-        GatewayRepositoryFactory.create(sessionStore = secureSessionStore)
+        GatewayRepositoryFactory.createMobile(sessionStore = secureSessionStore)
     }
 
     val messagingRepository: MessagingRepository by lazy {

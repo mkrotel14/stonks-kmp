@@ -2,9 +2,8 @@ package com.rdxlabs.stonks.android.home.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.rdxlabs.stonks.android.home.model.HomeUiMapper
-import com.rdxlabs.stonks.android.home.model.UiMemberGroup
 import com.rdxlabs.stonks.core.error.OperationResult
+import com.rdxlabs.stonks.feature.community.domain.model.MemberDirectory
 import com.rdxlabs.stonks.feature.community.domain.repository.CommunityRepository
 import com.rdxlabs.stonks.feature.deployment.domain.model.Deployment
 import com.rdxlabs.stonks.feature.gateway.domain.model.ConnectionStatus
@@ -31,9 +30,9 @@ class HomeViewModel(
     val status: StateFlow<ConnectionStatus> = gatewayRepository.status
     val snapshot: StateFlow<GatewaySnapshot?> = gatewayRepository.snapshot
 
-    /** serverId → full member groups (online by role, then offline). */
-    private val mutableDirectories = MutableStateFlow<Map<String, List<UiMemberGroup>>>(emptyMap())
-    val directories: StateFlow<Map<String, List<UiMemberGroup>>> = mutableDirectories.asStateFlow()
+    /** serverId → full REST directory. Presence is overlaid from the live snapshot. */
+    private val mutableDirectories = MutableStateFlow<Map<String, MemberDirectory>>(emptyMap())
+    val directories: StateFlow<Map<String, MemberDirectory>> = mutableDirectories.asStateFlow()
 
     /** serverId → total member count from the directory. */
     private val mutableMemberCounts = MutableStateFlow<Map<String, Int>>(emptyMap())
@@ -60,10 +59,7 @@ class HomeViewModel(
             val result = communityRepository.listMembers(deployment, serverId)
             if (result is OperationResult.Success) {
                 mutableMemberCounts.update { it + (serverId to result.value.entries.size) }
-                val live = snapshot.value ?: return@launch
-                mutableDirectories.update {
-                    it + (serverId to HomeUiMapper.membersFromDirectory(live, deployment, serverId, result.value))
-                }
+                mutableDirectories.update { it + (serverId to result.value) }
             } else {
                 requested.remove(serverId)
             }

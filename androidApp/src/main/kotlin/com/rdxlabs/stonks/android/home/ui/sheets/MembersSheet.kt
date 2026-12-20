@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.rdxlabs.stonks.android.design.components.StonksSheet
 import com.rdxlabs.stonks.android.home.model.UiMemberGroup
 import com.rdxlabs.stonks.android.home.ui.StonksAvatar
+import com.rdxlabs.stonks.feature.gateway.domain.model.UserPresence
 
 @Composable
 fun MembersSheet(
@@ -82,7 +83,6 @@ fun MembersSheet(
                             Box {
                                 StonksAvatar(member.name, member.avatarUrl, size = 36.dp)
                                 OnlineDot(
-                                    online = member.online,
                                     presence = member.presence,
                                     modifier = Modifier.align(Alignment.BottomEnd),
                                 )
@@ -91,7 +91,7 @@ fun MembersSheet(
                             Text(
                                 text = member.name,
                                 style = MaterialTheme.typography.bodyLarge,
-                                color = if (resolvePresence(member.online, member.presence) != PresenceState.OFFLINE) {
+                                color = if (member.presence != UserPresence.OFFLINE) {
                                     MaterialTheme.colorScheme.onSurface
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant

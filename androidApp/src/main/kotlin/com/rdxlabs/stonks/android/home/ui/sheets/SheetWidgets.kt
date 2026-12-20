@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rdxlabs.stonks.android.design.StonksColors
+import com.rdxlabs.stonks.feature.gateway.domain.model.UserPresence
 
 @Composable
 fun BotBadge(modifier: Modifier = Modifier) {
@@ -38,43 +39,24 @@ fun BotBadge(modifier: Modifier = Modifier) {
     }
 }
 
-/**
- * Presence dot resolving the server-authored status the same way the desktop
- * does: connectivity comes from [online], while an Invisible/offline status
- * reads offline and Away/Busy/Focus get their own colors.
- */
 @Composable
-fun OnlineDot(online: Boolean, modifier: Modifier = Modifier, presence: String? = null) {
-    val resolved = resolvePresence(online, presence)
+fun OnlineDot(presence: UserPresence, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .size(12.dp)
             .background(
-                when (resolved) {
-                    PresenceState.ONLINE -> StonksColors.Online
-                    PresenceState.AWAY -> StonksColors.Away
-                    PresenceState.FOCUS -> MaterialTheme.colorScheme.primary
-                    PresenceState.BUSY -> StonksColors.Danger
-                    PresenceState.OFFLINE -> StonksColors.TextMuted
+                when (presence) {
+                    UserPresence.ONLINE -> StonksColors.Online
+                    UserPresence.IDLE -> StonksColors.Away
+                    UserPresence.FOCUS -> MaterialTheme.colorScheme.primary
+                    UserPresence.BUSY -> StonksColors.Danger
+                    UserPresence.OFFLINE -> StonksColors.TextMuted
                 },
                 CircleShape,
             ),
     )
 }
 
-enum class PresenceState { ONLINE, AWAY, FOCUS, BUSY, OFFLINE }
-
-/** Mirrors the desktop client's `resolvePresence` (src/ui/primitives/presence.ts). */
-fun resolvePresence(online: Boolean, presence: String?): PresenceState {
-    if (!online) return PresenceState.OFFLINE
-    return when (presence?.lowercase()) {
-        "idle", "away" -> PresenceState.AWAY
-        "focus" -> PresenceState.FOCUS
-        "busy" -> PresenceState.BUSY
-        "invisible", "offline" -> PresenceState.OFFLINE
-        else -> PresenceState.ONLINE
-    }
-}
 
 @Composable
 fun SheetHeader(title: String, modifier: Modifier = Modifier) {

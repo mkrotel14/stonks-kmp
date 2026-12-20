@@ -7,6 +7,7 @@ import com.rdxlabs.stonks.feature.gateway.domain.model.Channel
 import com.rdxlabs.stonks.feature.gateway.domain.model.GatewaySnapshot
 import com.rdxlabs.stonks.feature.gateway.domain.model.MemberId
 import com.rdxlabs.stonks.feature.gateway.domain.model.UnreadId
+import com.rdxlabs.stonks.feature.gateway.domain.model.UserPresence
 
 data class UiServer(
     val id: String,
@@ -43,10 +44,9 @@ data class UiVoiceParticipant(
 data class UiMember(
     val id: String,
     val name: String,
-    val online: Boolean,
+    val presence: UserPresence,
     val bot: Boolean = false,
     val avatarUrl: String? = null,
-    val presence: String? = null,
 )
 
 data class UiMemberGroup(
@@ -71,9 +71,8 @@ data class UiFriend(
     val id: String,
     val name: String,
     val status: String,
-    val online: Boolean,
+    val presence: UserPresence,
     val avatarUrl: String? = null,
-    val presence: String? = null,
 )
 
 data class UiChatMessage(
@@ -221,8 +220,7 @@ object HomeUiMapper {
                     UiMember(
                         id = user.id,
                         name = member.nickname ?: user.displayName ?: user.username,
-                        online = user.online,
-                        presence = user.status?.presence,
+                        presence = user.effectivePresence,
                         bot = user.botOwnerId != null,
                         avatarUrl = MediaUrls.avatar(
                             deployment,
@@ -268,7 +266,8 @@ object HomeUiMapper {
                 .mapNotNull { server.roles[it] }
                 .filter { it.hoist }
                 .minByOrNull { it.rank ?: Long.MAX_VALUE }
-            val online = entry.user.online
+            val user = snapshot.withLivePresence(entry.user)
+            val online = user.online
             Entry(
                 groupId = if (online) topRole?.id ?: "members" else "offline",
                 groupTitle = if (online) topRole?.name ?: "Members" else "Offline",
@@ -278,8 +277,7 @@ object HomeUiMapper {
                     name = entry.member.nickname
                         ?: entry.user.displayName
                         ?: entry.user.username,
-                    online = online,
-                    presence = entry.user.status?.presence,
+                    presence = user.effectivePresence,
                     bot = entry.user.botOwnerId != null,
                     avatarUrl = MediaUrls.avatar(
                         deployment,
@@ -337,10 +335,9 @@ object HomeUiMapper {
                     id = user.id,
                     name = user.displayName ?: user.username,
                     status = user.status?.text
-                        ?: user.status?.presence
+                        ?: user.displayStatusPresence
                         ?: if (user.online) "Online" else "Offline",
-                    online = user.online,
-                    presence = user.status?.presence,
+                    presence = user.effectivePresence,
                     avatarUrl = MediaUrls.avatar(deployment, user.id, user.avatar),
                 )
             }

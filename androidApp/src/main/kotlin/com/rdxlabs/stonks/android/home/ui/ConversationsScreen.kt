@@ -182,7 +182,6 @@ fun ConversationsScreen(
                         androidx.compose.foundation.layout.Box {
                             StonksAvatar(friend.name, friend.avatarUrl, size = 40.dp)
                             OnlineDot(
-                                online = friend.online,
                                 presence = friend.presence,
                                 modifier = Modifier.align(Alignment.BottomEnd),
                             )

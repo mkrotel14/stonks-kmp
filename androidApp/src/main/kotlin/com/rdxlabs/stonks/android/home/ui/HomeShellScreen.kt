@@ -730,10 +730,14 @@ fun HomeShellScreen(
         LaunchedEffect(serverId) {
             homeViewModel.loadServerMembers(serverId)
         }
+        val directory = directories[serverId]
+        val groups = remember(liveSnapshot, deployment, serverId, directory) {
+            if (directory != null) HomeUiMapper.membersFromDirectory(liveSnapshot, deployment, serverId, directory)
+            else HomeUiMapper.members(liveSnapshot, deployment, serverId)
+        }
         MembersSheet(
             serverName = liveSnapshot.servers[serverId]?.name ?: "Members",
-            groups = directories[serverId]
-                ?: HomeUiMapper.members(liveSnapshot, deployment, serverId),
+            groups = groups,
             onDismiss = { membersSheetFor = null },
         )
     }
