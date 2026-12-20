@@ -58,6 +58,7 @@ public object GatewayReducer {
                 servers = state.servers + (event.server.id to event.server),
                 channels = state.channels + event.channels.associateBy(Channel::id),
             )
+
             is GatewayEvent.ServerUpdated -> state.copy(servers = state.servers.update(event.serverId) { apply(event.patch) })
             is GatewayEvent.ServerDeleted -> {
                 val deletedChannelIds = state.channels.values
@@ -85,16 +86,30 @@ public object GatewayReducer {
             )
 
             is GatewayEvent.UserUpdated -> {
-                val updatedUsers = state.users.update(event.userId) { apply(event.patch) }
+                val isCurrentUser = state.currentUser.id == event.userId
+                val patch = event.patch
+                val directoryPresencePatches = if (!isCurrentUser && event.userId !in state.users &&
+                    (patch.autoAway != null || patch.online != null)
+                ) {
+                    // Server presence events can describe members found only in the REST directory.
+                    val previous = state.directoryPresencePatches[event.userId]
+                    state.directoryPresencePatches + (event.userId to UserPatch(
+                        online = patch.online ?: previous?.online,
+                        autoAway = patch.autoAway ?: previous?.autoAway,
+                    ))
+                } else state.directoryPresencePatches
                 state.copy(
-                    currentUser = if (state.currentUser.id == event.userId) state.currentUser.apply(event.patch) else state.currentUser,
-                    users = updatedUsers,
+                    currentUser = if (isCurrentUser) state.currentUser.apply(patch) else state.currentUser,
+                    users = state.users.update(event.userId) { apply(patch) },
+                    directoryPresencePatches = directoryPresencePatches,
                 )
             }
 
             is GatewayEvent.MemberJoined -> state.copy(
                 users = event.user?.let { state.users + (it.id to it) } ?: state.users,
                 members = state.members + (event.member.id to event.member),
+                directoryPresencePatches = event.user?.let { state.directoryPresencePatches - it.id }
+                    ?: state.directoryPresencePatches,
             )
 
             is GatewayEvent.MemberUpdated -> state.copy(members = state.members.update(event.memberId) { apply(event.patch) })
@@ -102,6 +117,7 @@ public object GatewayReducer {
             is GatewayEvent.UserPlatformWiped -> state.copy(
                 users = state.users - event.userId,
                 members = state.members.filterKeys { it.userId != event.userId },
+                directoryPresencePatches = state.directoryPresencePatches - event.userId,
             )
 
             is GatewayEvent.VoiceChannelJoined -> state.copy(
@@ -149,8 +165,18 @@ private inline fun <K, V> Map<K, V>.update(key: K, transform: V.() -> V): Map<K,
 private fun User.apply(patch: UserPatch): User = copy(
     username = patch.username ?: username,
     displayName = if ("display_name" in patch.clearedFields) null else patch.displayName ?: displayName,
-    status = if ("status" in patch.clearedFields) null else patch.status ?: status,
+    status = (patch.status ?: status).let { updated ->
+        val clear = patch.clearedFields
+        when {
+            "status" in clear || "Status" in clear -> null
+            "StatusText" in clear && "StatusPresence" in clear -> null
+            "StatusText" in clear -> updated?.copy(text = null)
+            "StatusPresence" in clear -> updated?.copy(presence = null)
+            else -> updated
+        }
+    },
     online = patch.online ?: online,
+    autoAway = patch.autoAway ?: autoAway,
     relationship = if ("relationship" in patch.clearedFields) null else patch.relationship ?: relationship,
 )
 

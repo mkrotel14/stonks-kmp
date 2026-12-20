@@ -167,6 +167,54 @@ class GatewayReducerTest {
     }
 
     @Test
+    fun autoAwayTransitionsKeepManualStatusAndTreatOmissionAsUnchanged() {
+        val initial = snapshot()
+        val id = initial.currentUser.id
+        val idle = GatewayReducer.reduce(initial, GatewayEvent.UserUpdated(id, UserPatch(autoAway = true)))
+        val renamed = GatewayReducer.reduce(idle, GatewayEvent.UserUpdated(id, UserPatch(displayName = "Alice")))
+        val manual = GatewayReducer.reduce(
+            renamed,
+            GatewayEvent.UserUpdated(id, UserPatch(status = UserStatus("Available", "Busy")))
+        )
+        val active = GatewayReducer.reduce(manual, GatewayEvent.UserUpdated(id, UserPatch(autoAway = false)))
+        val cleared = GatewayReducer.reduce(
+            active,
+            GatewayEvent.UserUpdated(id, UserPatch(clearedFields = setOf("StatusPresence")))
+        )
+
+        assertEquals(UserPresence.IDLE, renamed.currentUser.effectivePresence)
+        assertEquals(initial.currentUser.status, renamed.currentUser.status)
+        assertEquals(UserPresence.BUSY, manual.currentUser.effectivePresence)
+        assertTrue(manual.currentUser.autoAway)
+        assertFalse(active.currentUser.autoAway)
+        assertEquals(manual.currentUser.status, active.currentUser.status)
+        assertEquals(UserStatus("Available", null), cleared.currentUser.status)
+        assertEquals(UserPresence.ONLINE, cleared.currentUser.effectivePresence)
+        assertEquals(cleared.currentUser, cleared.users.getValue(id))
+    }
+
+    @Test
+    fun livePresenceOverlaysDirectoryOnlyUsersWithoutReplacingTheirManualStatus() {
+        val initial = snapshot()
+        val directoryUser = user("directory-member").copy(online = false)
+        val id = directoryUser.id
+        val idle =
+            GatewayReducer.reduce(initial, GatewayEvent.UserUpdated(id, UserPatch(online = true, autoAway = true)))
+        val active = GatewayReducer.reduce(idle, GatewayEvent.UserUpdated(id, UserPatch(autoAway = false)))
+        val disconnected = GatewayReducer.reduce(active, GatewayEvent.UserUpdated(id, UserPatch(online = false)))
+
+        assertFalse(id in idle.users)
+        assertEquals(UserPresence.IDLE, idle.withLivePresence(directoryUser).effectivePresence)
+        assertEquals(directoryUser.status, idle.withLivePresence(directoryUser).status)
+        val focusedMember = directoryUser.copy(status = UserStatus(null, "Focus"))
+        assertEquals(UserPresence.FOCUS, idle.withLivePresence(focusedMember).effectivePresence)
+        val blockedMember = directoryUser.copy(relationship = "BlockedOther")
+        assertEquals(UserPresence.OFFLINE, idle.withLivePresence(blockedMember).effectivePresence)
+        assertEquals(UserPresence.ONLINE, active.withLivePresence(directoryUser).effectivePresence)
+        assertEquals(UserPresence.OFFLINE, disconnected.withLivePresence(directoryUser).effectivePresence)
+    }
+
+    @Test
     fun serverDeletionRemovesItsServerChannelsAndMembers() {
         val state = snapshot().copy(
             channels = snapshot().channels + ("other-channel" to channel("other-channel", serverId = "server-2")),

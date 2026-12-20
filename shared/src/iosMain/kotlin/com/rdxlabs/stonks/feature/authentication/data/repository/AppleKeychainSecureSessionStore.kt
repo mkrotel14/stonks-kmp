@@ -4,17 +4,30 @@ package com.rdxlabs.stonks.feature.authentication.data.repository
 
 import com.rdxlabs.stonks.feature.authentication.domain.model.SessionCredential
 import com.rdxlabs.stonks.feature.authentication.domain.repository.SecureSessionStore
-import kotlinx.cinterop.CFTypeRefVar
+import kotlinx.cinterop.BetaInteropApi
+import kotlinx.cinterop.COpaquePointerVar
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
+import kotlinx.cinterop.allocArray
+
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
+import kotlinx.cinterop.set
 import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.value
+import platform.CoreFoundation.CFDictionaryCreate
 import platform.CoreFoundation.CFDictionaryRef
 import platform.CoreFoundation.CFRelease
+import platform.CoreFoundation.CFTypeRef
+import platform.CoreFoundation.CFTypeRefVar
+import platform.CoreFoundation.kCFBooleanTrue
+import platform.CoreFoundation.kCFTypeDictionaryKeyCallBacks
+import platform.CoreFoundation.kCFTypeDictionaryValueCallBacks
+import platform.Foundation.CFBridgingRelease
+import platform.Foundation.CFBridgingRetain
 import platform.Foundation.NSData
 import platform.Foundation.create
+import platform.Foundation.getBytes
 import platform.Security.SecItemAdd
 import platform.Security.SecItemCopyMatching
 import platform.Security.SecItemDelete
@@ -43,30 +56,22 @@ public class AppleKeychainSecureSessionStore(
 
     override suspend fun read(deploymentKey: String): SessionCredential? {
         requireDeploymentKey(deploymentKey)
-        val query = baseQuery(deploymentKey) + mapOf(
-            kSecReturnData to true,
-            kSecMatchLimit to kSecMatchLimitOne,
-        )
-
         return memScoped {
             val result = alloc<CFTypeRefVar>()
-            val status = SecItemCopyMatching(query.asDictionary(), result.ptr)
+            val status = withQuery(deploymentKey, kSecReturnData to kCFBooleanTrue, kSecMatchLimit to kSecMatchLimitOne) {
+                SecItemCopyMatching(it, result.ptr)
+            }
             when (status) {
                 errSecItemNotFound -> null
                 errSecDecode -> removeCorruptItem(deploymentKey)
                 errSecSuccess -> {
-                    val value = result.value
+                    val data = CFBridgingRelease(result.value) as? NSData
+                        ?: return@memScoped removeCorruptItem(deploymentKey)
+                    val payload = data.toByteArray() ?: return@memScoped removeCorruptItem(deploymentKey)
                     try {
-                        val data = value as? NSData ?: return@memScoped removeCorruptItem(deploymentKey)
-                        val payload = data.toByteArray()
-                            ?: return@memScoped removeCorruptItem(deploymentKey)
-                        try {
-                            decodeCredential(payload) ?: removeCorruptItem(deploymentKey)
-                        } finally {
-                            payload.fill(0)
-                        }
+                        decodeCredential(payload) ?: removeCorruptItem(deploymentKey)
                     } finally {
-                        if (value != null) CFRelease(value)
+                        payload.fill(0)
                     }
                 }
 
@@ -79,16 +84,16 @@ public class AppleKeychainSecureSessionStore(
         requireDeploymentKey(deploymentKey)
         val payload = encodeCredential(credential)
         try {
-            val data = payload.toNSData()
-            val query = baseQuery(deploymentKey)
-            val updateStatus = SecItemUpdate(
-                query.asDictionary(),
-                mapOf<Any?, Any?>(kSecValueData to data).asDictionary(),
-            )
-            when (updateStatus) {
-                errSecSuccess -> Unit
-                errSecItemNotFound -> addOrUpdateAfterRace(deploymentKey, data)
-                else -> keychainFailure("update", updateStatus)
+            withBridged(payload.toNSData()) { data ->
+                withQuery(deploymentKey) { query ->
+                    withDictionary(kSecValueData to data) { changes ->
+                        when (val status = SecItemUpdate(query, changes)) {
+                            errSecSuccess -> Unit
+                            errSecItemNotFound -> addOrUpdateAfterRace(deploymentKey, data, query, changes)
+                            else -> keychainFailure("update", status)
+                        }
+                    }
+                }
             }
         } finally {
             payload.fill(0)
@@ -97,44 +102,90 @@ public class AppleKeychainSecureSessionStore(
 
     override suspend fun remove(deploymentKey: String) {
         requireDeploymentKey(deploymentKey)
-        when (val status = SecItemDelete(baseQuery(deploymentKey).asDictionary())) {
+        when (val status = withQuery(deploymentKey) { SecItemDelete(it) }) {
             errSecSuccess, errSecItemNotFound -> Unit
             else -> keychainFailure("delete", status)
         }
     }
 
-    private fun addOrUpdateAfterRace(deploymentKey: String, data: NSData) {
-        val attributes = baseQuery(deploymentKey) + mapOf(
+    private fun addOrUpdateAfterRace(
+        deploymentKey: String,
+        data: CFTypeRef,
+        query: CFDictionaryRef,
+        changes: CFDictionaryRef,
+    ) {
+        val status = withQuery(
+            deploymentKey,
             kSecAttrAccessible to kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
             kSecValueData to data,
-        )
-        when (val addStatus = SecItemAdd(attributes.asDictionary(), null)) {
+        ) { SecItemAdd(it, null) }
+        when (status) {
             errSecSuccess -> Unit
             errSecDuplicateItem -> {
-                val retryStatus = SecItemUpdate(
-                    baseQuery(deploymentKey).asDictionary(),
-                    mapOf<Any?, Any?>(kSecValueData to data).asDictionary(),
-                )
+                val retryStatus = SecItemUpdate(query, changes)
                 if (retryStatus != errSecSuccess) keychainFailure("update", retryStatus)
             }
 
-            else -> keychainFailure("add", addStatus)
+            else -> keychainFailure("add", status)
         }
     }
 
     private fun removeCorruptItem(deploymentKey: String): SessionCredential? {
-        when (val status = SecItemDelete(baseQuery(deploymentKey).asDictionary())) {
+        when (val status = withQuery(deploymentKey) { SecItemDelete(it) }) {
             errSecSuccess, errSecItemNotFound -> Unit
             else -> keychainFailure("delete corrupt item", status)
         }
         return null
     }
 
-    private fun baseQuery(deploymentKey: String): Map<Any?, Any?> = mapOf(
-        kSecClass to kSecClassGenericPassword,
-        kSecAttrService to serviceName,
-        kSecAttrAccount to deploymentKey,
-    )
+    private inline fun <T> withQuery(
+        deploymentKey: String,
+        vararg attributes: Pair<CFTypeRef?, CFTypeRef?>,
+        block: (CFDictionaryRef) -> T,
+    ): T = withBridged(serviceName) { service ->
+        withBridged(deploymentKey) { account ->
+            withDictionary(
+                kSecClass to kSecClassGenericPassword,
+                kSecAttrService to service,
+                kSecAttrAccount to account,
+                *attributes,
+                block = block,
+            )
+        }
+    }
+
+    private inline fun <T> withBridged(value: Any, block: (CFTypeRef) -> T): T {
+        val pointer = checkNotNull(CFBridgingRetain(value))
+        return try {
+            block(pointer)
+        } finally {
+            CFRelease(pointer)
+        }
+    }
+
+    // Security expects CFString keys and CF values, not boxed Kotlin C pointers in an NSDictionary.
+    private inline fun <T> withDictionary(
+        vararg entries: Pair<CFTypeRef?, CFTypeRef?>,
+        block: (CFDictionaryRef) -> T,
+    ): T = memScoped {
+        val keys = allocArray<COpaquePointerVar>(entries.size)
+        val values = allocArray<COpaquePointerVar>(entries.size)
+        entries.forEachIndexed { index, (key, value) ->
+            keys[index] = checkNotNull(key)
+            values[index] = checkNotNull(value)
+        }
+        val dictionary = checkNotNull(
+            CFDictionaryCreate(
+                null, keys, values, entries.size.toLong(),
+                kCFTypeDictionaryKeyCallBacks.ptr, kCFTypeDictionaryValueCallBacks.ptr,
+            ),
+        )
+        try {
+            block(dictionary)
+        } finally {
+            CFRelease(dictionary)
+        }
+    }
 
     private fun requireDeploymentKey(deploymentKey: String) {
         require(deploymentKey.isNotBlank()) { "Deployment key must not be blank." }
@@ -206,6 +257,7 @@ public class AppleKeychainSecureSessionStore(
                 (this[offset + 2].toInt() and 0xff shl 8) or
                 (this[offset + 3].toInt() and 0xff)
 
+    @OptIn(BetaInteropApi::class)
     private fun ByteArray.toNSData(): NSData = usePinned { pinned ->
         NSData.create(bytes = pinned.addressOf(0), length = size.toULong())
     }
@@ -219,8 +271,6 @@ public class AppleKeychainSecureSessionStore(
         }
     }
 
-    @Suppress("UNCHECKED_CAST")
-    private fun Map<Any?, Any?>.asDictionary(): CFDictionaryRef = this as CFDictionaryRef
 
     private companion object {
         private val MAGIC: ByteArray = byteArrayOf(0x53, 0x54, 0x4e, 0x4b)

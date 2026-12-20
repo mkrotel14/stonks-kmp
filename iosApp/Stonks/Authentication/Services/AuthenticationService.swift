@@ -46,9 +46,12 @@ final class SharedAuthenticationService: AuthenticationServicing {
     func restoreSession() async -> AuthenticationServiceResult<AuthenticationSessionValue?> {
         await withCheckedContinuation { continuation in
             restoreSessionUseCase.invoke(deployment: deployment) { result, error in
-                continuation.resume(returning: Self.map(result, bridgeError: error) { value in
-                    guard let session = value as? AuthenticationSession else { return nil }
-                    return Self.session(from: session)
+                continuation.resume(returning: mapSharedAuthenticationResult(result, bridgeError: error) { value in
+                    guard let value else { return nil }
+                    guard let session = value as? AuthenticationSession, let mapped = Self.session(from: session) else {
+                        throw AuthenticationPresentationError.unexpected
+                    }
+                    return mapped
                 })
             }
         }
@@ -57,7 +60,7 @@ final class SharedAuthenticationService: AuthenticationServicing {
     func login(email: String, password: String) async -> AuthenticationServiceResult<AuthenticationLoginValue> {
         await withCheckedContinuation { continuation in
             loginUseCase.invoke(deployment: deployment, email: email, password: password) { result, error in
-                continuation.resume(returning: Self.map(result, bridgeError: error) { value in
+                continuation.resume(returning: mapSharedAuthenticationResult(result, bridgeError: error) { value in
                     guard let outcome = value as? LoginOutcome,
                           let mapped = Self.loginValue(from: outcome) else {
                         throw AuthenticationPresentationError.unexpected
@@ -89,7 +92,7 @@ final class SharedAuthenticationService: AuthenticationServicing {
                 method: Self.sharedMethod(from: method),
                 code: code
             ) { result, error in
-                continuation.resume(returning: Self.map(result, bridgeError: error) { value in
+                continuation.resume(returning: mapSharedAuthenticationResult(result, bridgeError: error) { value in
                     guard let outcome = value as? LoginOutcome,
                           let mapped = Self.loginValue(from: outcome) else {
                         throw AuthenticationPresentationError.unexpected
@@ -103,8 +106,8 @@ final class SharedAuthenticationService: AuthenticationServicing {
     func completeOnboarding(username: String) async -> AuthenticationServiceResult<AuthenticationUser> {
         await withCheckedContinuation { continuation in
             completeOnboardingUseCase.invoke(deployment: deployment, username: username) { result, error in
-                continuation.resume(returning: Self.map(result, bridgeError: error) { value in
-                    guard let session = value as? AuthenticationSessionAuthenticated else {
+                continuation.resume(returning: mapSharedAuthenticationResult(result, bridgeError: error) { value in
+                    guard let session = value as? AuthenticationSession.Authenticated else {
                         throw AuthenticationPresentationError.unexpected
                     }
                     return Self.user(from: session.user)
@@ -164,55 +167,29 @@ final class SharedAuthenticationService: AuthenticationServicing {
     ) async -> AuthenticationServiceResult<Void> {
         await withCheckedContinuation { continuation in
             operation { result, error in
-                continuation.resume(returning: Self.map(result, bridgeError: error) { _ in () })
+                continuation.resume(returning: mapSharedAuthenticationResult(result, bridgeError: error) { _ in () })
             }
         }
     }
 
-    private static func map<Value>(
-        _ result: OperationResult?,
-        bridgeError: Error?,
-        transform: (Any?) throws -> Value
-    ) -> AuthenticationServiceResult<Value> {
-        if bridgeError != nil {
-            return .failure(.unexpected)
-        }
-        if let failure = result as? OperationResultFailure {
-            return .failure(AuthenticationPresentationError(
-                message: failure.error.message,
-                retryable: failure.error.retryable
-            ))
-        }
-        guard let success = result as? OperationResultSuccess<AnyObject> else {
-            return .failure(.unexpected)
-        }
-        do {
-            return .success(try transform(success.value))
-        } catch let error as AuthenticationPresentationError {
-            return .failure(error)
-        } catch {
-            return .failure(.unexpected)
-        }
-    }
-
     private static func session(from session: AuthenticationSession) -> AuthenticationSessionValue? {
-        if let authenticated = session as? AuthenticationSessionAuthenticated {
+        if let authenticated = session as? AuthenticationSession.Authenticated {
             return .authenticated(user(from: authenticated.user))
         }
-        if session is AuthenticationSessionOnboarding {
+        if session is AuthenticationSession.Onboarding {
             return .onboarding
         }
         return nil
     }
 
     private static func loginValue(from outcome: LoginOutcome) -> AuthenticationLoginValue? {
-        if let authenticated = outcome as? LoginOutcomeAuthenticated {
+        if let authenticated = outcome as? LoginOutcome.Authenticated {
             return .authenticated(user(from: authenticated.user))
         }
-        if outcome is LoginOutcomeOnboarding {
+        if outcome is LoginOutcome.Onboarding {
             return .onboarding
         }
-        if let required = outcome as? LoginOutcomeMfaRequired {
+        if let required = outcome as? LoginOutcome.MfaRequired {
             let methods = required.challenge.allowedMethods.compactMap(method(from:))
             guard !methods.isEmpty else { return nil }
             return .mfa(AuthenticationMFAChallenge(
@@ -242,5 +219,31 @@ final class SharedAuthenticationService: AuthenticationServicing {
         case .recoveryCode: return .recoveryCode
         case .totp: return .totp
         }
+    }
+}
+
+func mapSharedAuthenticationResult<Value>(
+    _ result: OperationResult?,
+    bridgeError: Error?,
+    transform: (Any?) throws -> Value
+) -> AuthenticationServiceResult<Value> {
+    if bridgeError != nil {
+        return .failure(.unexpected)
+    }
+    if let failure = result as? OperationResultFailure {
+        return .failure(AuthenticationPresentationError(
+            message: failure.error.message,
+            retryable: failure.error.retryable
+        ))
+    }
+    guard let success = result as? OperationResultSuccess<AnyObject> else {
+        return .failure(.unexpected)
+    }
+    do {
+        return .success(try transform(success.value))
+    } catch let error as AuthenticationPresentationError {
+        return .failure(error)
+    } catch {
+        return .failure(.unexpected)
     }
 }

@@ -7,15 +7,18 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 internal object GatewayModelMapper {
-    fun snapshot(currentUser: UserDto, ready: ReadyPayloadDto): GatewaySnapshot = GatewaySnapshot(
-        currentUser = user(currentUser).copy(online = true),
-        users = ready.users.map(::user).associateBy(User::id),
-        servers = ready.servers.map(::server).associateBy(Server::id),
-        channels = ready.channels.map(::channel).associateBy(Channel::id),
-        members = ready.members.map(::member).associateBy(Member::id),
-        unreads = ready.unreads.map(::unread).associateBy(UnreadState::id),
-        voiceStates = ready.voiceStates.map(::voiceState).associateBy(VoiceState::channelId),
-    )
+    fun snapshot(currentUser: UserDto, ready: ReadyPayloadDto): GatewaySnapshot {
+        val users = ready.users.map(::user).associateBy(User::id)
+        return GatewaySnapshot(
+            currentUser = user(currentUser).copy(online = true, autoAway = users[currentUser.id]?.autoAway ?: false),
+            users = users,
+            servers = ready.servers.map(::server).associateBy(Server::id),
+            channels = ready.channels.map(::channel).associateBy(Channel::id),
+            members = ready.members.map(::member).associateBy(Member::id),
+            unreads = ready.unreads.map(::unread).associateBy(UnreadState::id),
+            voiceStates = ready.voiceStates.map(::voiceState).associateBy(VoiceState::channelId),
+        )
+    }
 
     fun user(dto: UserDto): User = User(
         id = dto.id,
@@ -24,12 +27,15 @@ internal object GatewayModelMapper {
         displayName = dto.displayName,
         pronouns = dto.pronouns,
         avatar = dto.avatar?.let(::file),
-        status = dto.status?.let { UserStatus(it.text, it.presence) },
+        status = dto.status?.let(::userStatus),
         online = dto.online,
         privileged = dto.privileged,
         relationship = dto.relationship,
         botOwnerId = runCatching { dto.bot?.jsonObject?.get("owner")?.jsonPrimitive?.contentOrNull }.getOrNull(),
+        autoAway = dto.autoAway,
     )
+
+    fun userStatus(dto: UserStatusDto): UserStatus = UserStatus(dto.text, dto.presence)
 
     fun server(dto: ServerDto): Server = Server(
         id = dto.id,

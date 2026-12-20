@@ -7,4 +7,5 @@ public data class UserPatch(
     val online: Boolean? = null,
     val relationship: String? = null,
     val clearedFields: Set<String> = emptySet(),
+    val autoAway: Boolean? = null,
 )

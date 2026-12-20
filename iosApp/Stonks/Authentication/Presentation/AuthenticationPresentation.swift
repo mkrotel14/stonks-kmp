@@ -2,6 +2,8 @@ import Foundation
 
 enum AuthenticationRoute: Equatable {
     case restoring
+    case serverSelection
+    case welcome
     case login
     case signUp
     case mfa(AuthenticationMFAChallenge)
@@ -17,7 +19,7 @@ struct AuthenticationUser: Equatable, Sendable {
     let username: String
 }
 
-enum AuthenticationMFAMethod: String, CaseIterable, Equatable, Sendable {
+enum AuthenticationMFAMethod: String, CaseIterable, Hashable, Sendable {
     case password
     case recoveryCode
     case totp
@@ -86,7 +88,7 @@ enum AuthenticationPresentationEvent: Equatable {
     case onboardingCompleted(UInt64, AuthenticationUser)
     case logoutCompleted(UInt64)
     case operationSucceeded(UInt64, route: AuthenticationRoute, message: String?)
-    case operationFailed(UInt64, AuthenticationPresentationError)
+    case operationFailed(UInt64, AuthenticationPresentationError, route: AuthenticationRoute? = nil)
     case clearFeedback
     case invalidate
 }
@@ -115,7 +117,7 @@ struct AuthenticationPresentationReducer {
             switch session {
             case let .authenticated(user): state.route = .authenticated(user)
             case .onboarding: state.route = .onboarding
-            case nil: state.route = .login
+            case nil: state.route = .welcome
             }
 
         case let .loginCompleted(identifier, outcome):
@@ -144,9 +146,10 @@ struct AuthenticationPresentationReducer {
             state.route = route
             state.successMessage = message
 
-        case let .operationFailed(identifier, error):
+        case let .operationFailed(identifier, error, route):
             guard accepts(identifier) else { return }
             finish()
+            if let route { state.route = route }
             state.error = error
 
         case .clearFeedback:

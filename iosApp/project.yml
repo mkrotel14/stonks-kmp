@@ -2,11 +2,20 @@ name: Stonks
 options:
   bundleIdPrefix: com.rdxlabs
   deploymentTarget:
-    iOS: "16.0"
+    iOS: "26.0"
 settings:
   base:
-    PRODUCT_BUNDLE_IDENTIFIER: com.rdxlabs.stonks
-    SWIFT_VERSION: "5.10"
+    SWIFT_VERSION: "5.0"
+    GENERATE_INFOPLIST_FILE: YES
+    FRAMEWORK_SEARCH_PATHS: "$(inherited) $(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"
+schemes:
+  Stonks:
+    build:
+      targets:
+        Stonks: all
+    test:
+      targets:
+        - StonksTests
 targets:
   Stonks:
     type: application
@@ -21,7 +30,13 @@ targets:
         basedOnDependencyAnalysis: false
     settings:
       base:
-        FRAMEWORK_SEARCH_PATHS: "$(inherited) $(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"
+        PRODUCT_BUNDLE_IDENTIFIER: com.rdxlabs.stonks
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        INFOPLIST_KEY_CFBundleDisplayName: Stonks Chat
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
         OTHER_LDFLAGS: "$(inherited) -framework StonksShared"
   StonksTests:
     type: bundle.unit-test

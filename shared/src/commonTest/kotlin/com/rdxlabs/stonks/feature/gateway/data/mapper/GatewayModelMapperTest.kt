@@ -137,6 +137,29 @@ class GatewayModelMapperTest {
     }
 
     @Test
+    fun mapsAutoAwayForReadyUsersIncludingCurrentUser() {
+        val currentUser = userDto("self", "alice", online = false)
+        val ready = ReadyPayloadDto(
+            users = listOf(currentUser.copy(online = true, autoAway = true), userDto("friend", "bob", online = true)),
+            servers = emptyList(),
+            channels = emptyList(),
+            members = emptyList(),
+            unreads = emptyList(),
+            voiceStates = emptyList(),
+        )
+
+        val snapshot = GatewayModelMapper.snapshot(currentUser, ready)
+
+        assertTrue(snapshot.currentUser.autoAway)
+        assertTrue(snapshot.users.getValue("self").autoAway)
+        assertFalse(snapshot.users.getValue("friend").autoAway)
+        assertEquals("Online", snapshot.currentUser.status?.presence)
+
+        val legacyReady = ready.copy(users = listOf(currentUser))
+        assertFalse(GatewayModelMapper.snapshot(currentUser, legacyReady).currentUser.autoAway)
+    }
+
+    @Test
     fun normalizesNullCategoriesAndInvalidBotMetadata() {
         val server = GatewayModelMapper.server(ServerDto("server-1", "Server", owner = "owner", categories = null))
         val scalarBot = GatewayModelMapper.user(UserDto("user-1", "alice", bot = JsonPrimitive("not-an-object")))

@@ -22,6 +22,7 @@ import kotlinx.serialization.json.put
 internal class KtorGatewayRemoteDataSource(
     private val client: HttpClient,
     private val json: Json,
+    private val advertiseMobile: Boolean = false,
 ) : GatewayRemoteDataSource {
     override suspend fun connect(deployment: Deployment, token: String): GatewayConnection = try {
         val userResponse = client.get("${deployment.endpoints.api.trimEnd('/')}/users/@me") {
@@ -31,7 +32,7 @@ internal class KtorGatewayRemoteDataSource(
         if (userResponse.status.value !in 200..299) throw unavailable()
         val currentUser = userResponse.body<UserDto>()
 
-        val session = client.webSocketSession(buildGatewayUrl(deployment.endpoints.websocket))
+        val session = client.webSocketSession(buildGatewayUrl(deployment.endpoints.websocket, advertiseMobile))
         session.send(
             Frame.Text(
                 buildJsonObject {
@@ -58,10 +59,11 @@ internal class KtorGatewayRemoteDataSource(
     )
 }
 
-internal fun buildGatewayUrl(value: String): String {
+internal fun buildGatewayUrl(value: String, advertiseMobile: Boolean = false): String {
     val builder = URLBuilder(Url(value))
     builder.parameters.append("version", "1")
     builder.parameters.append("format", "json")
+    if (advertiseMobile) builder.parameters["client"] = "mobile"
     listOf("users", "servers", "channels", "members", "channel_unreads", "voice_states").forEach {
         builder.parameters.append("ready", it)
     }

@@ -15,6 +15,7 @@ import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 
 class KtorGatewayRemoteDataSourceTest {
     @Test
@@ -39,18 +40,38 @@ class KtorGatewayRemoteDataSourceTest {
     }
 
     @Test
-    fun gatewayUrlPreservesEndpointAndRequestsEveryReadyCollection() {
-        val url = Url(buildGatewayUrl("wss://chat.example.com/socket?existing=value"))
+    fun mobileGatewayUrlPreservesEndpointAndRepeatedQueryParameters() {
+        val endpoint = "wss://chat.example.com:8443/socket?existing=a%2Bb%26c&existing=second&ready=emojis"
+        val url = Url(buildGatewayUrl(endpoint, advertiseMobile = true))
 
         assertEquals("wss", url.protocol.name)
         assertEquals("chat.example.com", url.host)
+        assertEquals(8443, url.port)
         assertEquals("/socket", url.encodedPath)
-        assertEquals("value", url.parameters["existing"])
-        assertEquals("1", url.parameters["version"])
-        assertEquals("json", url.parameters["format"])
+        assertEquals(setOf("existing", "ready", "version", "format", "client"), url.parameters.names())
+        assertEquals(listOf("a+b&c", "second"), url.parameters.getAll("existing"))
+        assertEquals(listOf("1"), url.parameters.getAll("version"))
+        assertEquals(listOf("json"), url.parameters.getAll("format"))
+        assertEquals(listOf("mobile"), url.parameters.getAll("client"))
         assertEquals(
-            listOf("users", "servers", "channels", "members", "channel_unreads", "voice_states"),
+            listOf("emojis", "users", "servers", "channels", "members", "channel_unreads", "voice_states"),
             url.parameters.getAll("ready"),
         )
+    }
+
+    @Test
+    fun mobileGatewayUrlReplacesAnExistingClientAdvert() {
+        val endpoint = "wss://chat.example.com/socket?client=desktop&client=mobile"
+        val url = Url(buildGatewayUrl(endpoint, advertiseMobile = true))
+
+        assertEquals(listOf("mobile"), url.parameters.getAll("client"))
+    }
+
+    @Test
+    fun defaultGatewayUrlDoesNotAddOrReplaceAClientAdvert() {
+        val endpoint = "wss://chat.example.com/socket"
+
+        assertNull(Url(buildGatewayUrl(endpoint)).parameters["client"])
+        assertEquals(listOf("desktop"), Url(buildGatewayUrl("$endpoint?client=desktop")).parameters.getAll("client"))
     }
 }

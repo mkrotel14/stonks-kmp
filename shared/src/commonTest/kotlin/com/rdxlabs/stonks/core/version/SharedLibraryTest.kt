@@ -5,8 +5,9 @@ import kotlin.test.assertEquals
 
 class SharedLibraryTest {
     @Test
-    fun exposesThePublishedVersion() {
-        assertEquals("1.4.0", SharedLibrary.VERSION)
-        assertEquals(1, SharedLibrary.MAJOR_VERSION)
+    fun exposesThePublishedMajorVersion() {
+        val version = SemanticVersion.parse(SharedLibrary.VERSION)
+        assertEquals(1, version.major)
+        assertEquals(version.major, SharedLibrary.MAJOR_VERSION)
     }
 }

@@ -3,6 +3,7 @@ package com.rdxlabs.stonks.feature.gateway.data.protocol
 import com.rdxlabs.stonks.feature.gateway.domain.model.GatewayEvent
 import com.rdxlabs.stonks.feature.gateway.domain.model.MemberId
 import com.rdxlabs.stonks.feature.gateway.domain.model.PermissionOverride
+import com.rdxlabs.stonks.feature.gateway.domain.model.UserStatus
 import com.rdxlabs.stonks.feature.messaging.domain.model.MessageEmbed
 import com.rdxlabs.stonks.feature.messaging.domain.model.MessageFlags
 import com.rdxlabs.stonks.feature.messaging.domain.model.MessageValueChange
@@ -67,6 +68,39 @@ class GatewayProtocolDecoderTest {
         assertEquals(listOf("message-1"), ready.payload.unreads.single().mentions)
         assertEquals("1700000000", ready.payload.voiceStates.single().participants.single().joinedAt?.content)
         assertNull(ready.currentUser)
+    }
+
+    @Test
+    fun decodesOptionalAutoAwayOnReadyUsers() {
+        val ready = assertIs<GatewayProtocolMessage.Ready>(
+            decoder.decode(
+                """
+            {"type":"Ready","users":[
+                {"_id":"idle","username":"alice","auto_away":true},
+                {"_id":"active","username":"bob","auto_away":false},
+                {"_id":"legacy","username":"charlie"}
+            ],"servers":[],"channels":[],"members":[],"channel_unreads":[],"voice_states":[]}
+            """.trimIndent(),
+            ).single()
+        )
+
+        assertEquals(listOf(true, false, false), ready.payload.users.map { it.autoAway })
+    }
+
+    @Test
+    fun decodesAutoAwayWithoutConflatingFalseAndAbsent() {
+        fun userUpdate(data: String) = assertIs<GatewayEvent.UserUpdated>(
+            event(
+                """{"type":"UserUpdate","id":"user-1","data":$data}""",
+            )
+        ).patch
+
+        assertEquals(true, userUpdate("""{"auto_away":true}""").autoAway)
+        assertEquals(false, userUpdate("""{"auto_away":false}""").autoAway)
+        val legacy = userUpdate("""{"online":true,"status":{"text":"Working","presence":"Busy"}}""")
+        assertNull(legacy.autoAway)
+        assertEquals(UserStatus("Working", "Busy"), legacy.status)
+        assertNull(userUpdate("""{"auto_away":"false"}""").autoAway)
     }
 
     @Test

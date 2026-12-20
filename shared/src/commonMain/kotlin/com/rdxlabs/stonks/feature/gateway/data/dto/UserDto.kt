@@ -17,4 +17,5 @@ internal data class UserDto(
     val privileged: Boolean = false,
     val relationship: String? = null,
     val bot: JsonElement? = null,
+    @SerialName("auto_away") val autoAway: Boolean = false,
 )

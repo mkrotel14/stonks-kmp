@@ -237,12 +237,14 @@ internal class GatewayProtocolDecoder(
     private fun userPatch(value: JsonObject): UserPatch {
         val data = value.objectValue("data") ?: JsonObject(emptyMap())
         return UserPatch(
-            data.string("username"),
-            data.string("display_name", "displayName"),
-            null,
-            data.boolean("online"),
-            data.string("relationship"),
-            value.clear()
+            username = data.string("username"),
+            displayName = data.string("display_name", "displayName"),
+            status = data.objectValue("status")?.let { decodeDto<UserStatusDto>(it) }
+                ?.let(GatewayModelMapper::userStatus),
+            online = data.boolean("online"),
+            relationship = data.string("relationship"),
+            clearedFields = value.clear(),
+            autoAway = (data["auto_away"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull,
         )
     }
 
